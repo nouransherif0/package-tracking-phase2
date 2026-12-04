@@ -1,0 +1,81 @@
+# compose file for package tracking app
+
+services:
+
+  # postgres database
+  db:
+    build: ./database
+    image:   docker.io/kenzi2103/package-tracking-db:1.0
+    container_name: db
+    environment:
+      POSTGRES_DB: packagetracking
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - postgres-volume:/var/lib/postgresql/data
+    networks:
+      - project-net
+    healthcheck:
+      test: [ "CMD-SHELL",  "pg_isready -U postgres -d packagetracking" ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+
+  # backend (userservice + orderservice)
+  backend:
+    build: ./backend
+    image:  docker.io/kenzi2103/package-tracking-backend:1.0
+    container_name: backend
+    environment:
+      DBHOST: db
+      DBUSER: postgres
+      DBNAME: packagetracking
+    secrets:
+      - db_password
+      - jwt_secret
+    command: sh -c "export DBPASSWORD=$$(cat /run/secrets/db_password) && export SECRET=$$(cat /run/secrets/jwt_secret) && ./start.sh"
+    ports:
+      - "5001:5001"
+      - "5002:5002"
+    networks:
+      - project-net
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+
+
+  # react frontend
+  frontend:
+    build: ./frontend
+    image:  docker.io/kenzi2103/package-tracking-frontend:1.0
+    container_name: frontend
+    ports:
+      - "3000:80"
+    networks:
+      - project-net
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+
+networks:
+  project-net:
+    name: project-net
+    driver: bridge
+
+volumes:
+  postgres-volume:
+    name: postgres-volume
+
+
+secrets:
+  db_password:
+    external: true
+  jwt_secret:
+    external: true
